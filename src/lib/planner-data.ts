@@ -57,7 +57,8 @@ export type PlannerPlayerRow = PlannerPlayer & {
   status: string;
   news: string;
   chance_of_playing_next_round: number | null;
-  ep_next: string | null;
+  /** Projected points for `nextGw`; null when no projection is available. */
+  xp: number | null;
   minutes: number;
   starts: number;
   goals_scored: number;

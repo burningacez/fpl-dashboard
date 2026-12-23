@@ -85,7 +85,7 @@ const PITCH_DETAIL_OPTIONS: { id: PitchDetail; label: string; hint: string }[] =
   { id: 'opponent', label: 'Opponent', hint: 'This gameweek’s fixture, coloured by difficulty' },
   { id: 'fdr', label: 'FDR', hint: 'Difficulty of the next three gameweeks' },
   { id: 'price', label: 'Price', hint: 'How close the price is to changing' },
-  { id: 'points', label: 'xP', hint: 'FPL’s expected points for the next gameweek' },
+  { id: 'points', label: 'xP', hint: 'Projected points for the next gameweek' },
   { id: 'form', label: 'Form', hint: 'Points per game over the last 30 days' },
 ];
 
@@ -1490,7 +1490,7 @@ function PitchFdrStrip({ data, team, gw }: { data: PlannerData; team: number; gw
  * casing and the amber double frame in particular are conventions worth
  * spelling out, and they're the same ones the fixture matrix uses.
  */
-function PitchLegend({ detail }: { detail: PitchDetail }) {
+function PitchLegend({ detail, gw, nextGw }: { detail: PitchDetail; gw: number; nextGw: number }) {
   const row =
     'flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-edge bg-surface px-3 py-1.5 text-[0.6rem] text-muted';
 
@@ -1515,7 +1515,16 @@ function PitchLegend({ detail }: { detail: PitchDetail }) {
     );
   }
   if (detail === 'points') {
-    return <div className={row}>xP is FPL’s own expected points for the next gameweek.</div>;
+    return (
+      <div className={row}>
+        <span>
+          {gw === nextGw
+            ? `xP is projected points for GW${nextGw}.`
+            : `xP is only available for GW${nextGw}, the next gameweek.`}
+        </span>
+        <ProjectionsCredit />
+      </div>
+    );
   }
   if (detail === 'form') {
     return <div className={row}>Form is points per game over the last 30 days.</div>;
@@ -1562,6 +1571,18 @@ function PitchLegend({ detail }: { detail: PitchDetail }) {
   );
 }
 
+/** Required by FPL Cat wherever its numbers are shown; keep the link followable. */
+function ProjectionsCredit() {
+  return (
+    <span>
+      Projections:{' '}
+      <a href="https://fplcat.com" target="_blank" rel="noopener" className="underline">
+        FPL Cat model
+      </a>
+    </span>
+  );
+}
+
 /** The chosen detail for one player, under the name and price. */
 function PitchDetailLine({
   player,
@@ -1577,10 +1598,15 @@ function PitchDetailLine({
   if (detail === 'fdr') return <PitchFdrStrip data={data} team={player.team} gw={gw} />;
   if (detail === 'price') return <PitchPriceIndicator player={player} />;
   if (detail === 'points') {
+    // Projections only cover the next gameweek: a later week says so rather
+    // than repeating a number that belongs to a different fixture.
+    if (gw !== data.nextGw || player.xp == null) {
+      return <PitchStat value="—" title={`No projection for GW${gw}`} />;
+    }
     return (
       <PitchStat
-        value={`${num(player.ep_next).toFixed(1)} xP`}
-        title={`FPL expects ${num(player.ep_next).toFixed(1)} points next gameweek`}
+        value={`${player.xp.toFixed(1)} xP`}
+        title={`Projected ${player.xp.toFixed(1)} points in GW${gw}`}
       />
     );
   }
@@ -1900,7 +1926,7 @@ function PitchView({
         </div>
       )}
 
-      <PitchLegend detail={detail} />
+      <PitchLegend detail={detail} gw={state.gw} nextGw={data.nextGw} />
 
       {lineupProblems.length > 0 && (
         <div className="border-t border-edge bg-warning/10 px-3 py-2 text-xs text-warning">
@@ -2360,7 +2386,7 @@ function BuilderPitch({
         </div>
       )}
 
-      <PitchLegend detail={detail} />
+      <PitchLegend detail={detail} gw={1} nextGw={data.nextGw} />
     </div>
   );
 }
@@ -2960,7 +2986,8 @@ const SORTS = {
     value: (p: PlannerPlayerRow) => num(p.expected_goal_involvements),
   },
   ict: { label: 'ICT index', column: 'ICT', value: (p: PlannerPlayerRow) => num(p.ict_index) },
-  epNext: { label: 'Expected points (next GW)', column: 'xP', value: (p: PlannerPlayerRow) => num(p.ep_next) },
+  // Unprojected players sort last, below a genuine zero.
+  xp: { label: 'Projected points (next GW)', column: 'xP', value: (p: PlannerPlayerRow) => p.xp ?? -1 },
   value: {
     label: 'Value (points per £m)',
     column: 'Pts/£m',
@@ -2977,11 +3004,12 @@ function sortCell(key: SortKey, p: PlannerPlayerRow): string {
       return formatPrice(p.now_cost);
     case 'ownership':
       return `${p.selected_by_percent}%`;
+    case 'xp':
+      return p.xp == null ? '—' : p.xp.toFixed(1);
     case 'form':
     case 'ppg':
     case 'xgi':
     case 'ict':
-    case 'epNext':
     case 'value':
       return SORTS[key].value(p).toFixed(1);
     default:
@@ -3188,6 +3216,11 @@ function PlayerBrowser({
         </label>
       </div>
 
+      {sort === 'xp' && (
+        <p className="mb-2 text-xs text-muted">
+          <ProjectionsCredit />
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table data-tour="browser-rows" className="data-table">
           <thead>

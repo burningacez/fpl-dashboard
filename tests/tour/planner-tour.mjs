@@ -111,7 +111,7 @@ for (const [typeStr, prices] of Object.entries(LADDER)) {
           status: 'a',
           news: '',
           chance_of_playing_next_round: 100,
-          ep_next: MIDSEASON ? '4.2' : '0.0',
+          xp: MIDSEASON ? 4.2 : null,
           minutes: MIDSEASON ? 900 : 0,
           starts: MIDSEASON ? 10 : 0,
           goals_scored: 0,

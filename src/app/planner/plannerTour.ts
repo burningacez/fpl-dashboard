@@ -361,7 +361,7 @@ export function buildPlannerTour(ctx: PlannerTourContext): Tour {
       title: 'The other four options',
       body: preSeason
         ? 'Opponent is this week’s fixture. Price, xP and Form all read zero pre-season: FPL publishes no points, form or price movement until GW1.'
-        : 'Opponent is this week’s fixture. Price is how close he is to a rise or a fall, xP is FPL’s expected points for next week, Form is points per game over the last 30 days.',
+        : 'Opponent is this week’s fixture. Price is how close he is to a rise or a fall, xP is projected points for the next gameweek only, Form is points per game over the last 30 days.',
       target: A.detailBar,
     },
     {
