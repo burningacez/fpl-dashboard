@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { predictedPercent } from '@/lib/planner-data';
 import { fetchBootstrap, fetchFixtures } from '@/server/fpl/client';
+import { getProjections, type Projections } from '@/server/projections';
 import type { Bootstrap } from '@/server/fpl/types';
 import { routeErrorResponse } from '@/server/api-envelope';
 
@@ -20,11 +21,16 @@ export const dynamic = 'force-dynamic';
  * worse for a page whose whole job is comparing players.
  */
 
-let memo: { key: Bootstrap; value: any } | null = null;
+let memo: { key: Bootstrap; projections: Projections | null; value: any } | null = null;
 
-function project(bootstrap: Bootstrap, fixtures: any[]): any {
+function gameweeks(bootstrap: Bootstrap): { currentGw: number; nextGw: number } {
   const currentGw = bootstrap.events.find((e) => e.is_current)?.id ?? 1;
   const nextGw = bootstrap.events.find((e) => e.is_next)?.id ?? currentGw + 1;
+  return { currentGw, nextGw };
+}
+
+function project(bootstrap: Bootstrap, fixtures: any[], projections: Projections | null): any {
+  const { currentGw, nextGw } = gameweeks(bootstrap);
 
   return {
     currentGw,
@@ -60,7 +66,8 @@ function project(bootstrap: Bootstrap, fixtures: any[]): any {
       status: p.status,
       news: p.news,
       chance_of_playing_next_round: p.chance_of_playing_next_round,
-      ep_next: p.ep_next,
+      // Projected points for nextGw. Not FPL's ep_next, which only repeats form.
+      xp: projections?.xpById.get(p.id) ?? null,
       // Season totals for the player detail card and the browser's sorts.
       // Numbers default to 0 rather than undefined so sorting never has to
       // special-case a missing field; the decimals stay strings, as FPL sends
@@ -100,8 +107,9 @@ function project(bootstrap: Bootstrap, fixtures: any[]): any {
 export async function GET() {
   try {
     const [bootstrap, fixtures] = await Promise.all([fetchBootstrap(), fetchFixtures()]);
-    if (!memo || memo.key !== bootstrap) {
-      memo = { key: bootstrap, value: project(bootstrap, fixtures) };
+    const projections = await getProjections(gameweeks(bootstrap).nextGw);
+    if (!memo || memo.key !== bootstrap || memo.projections !== projections) {
+      memo = { key: bootstrap, projections, value: project(bootstrap, fixtures, projections) };
     }
     return NextResponse.json(memo.value);
   } catch (error: any) {
