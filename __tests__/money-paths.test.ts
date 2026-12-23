@@ -250,7 +250,7 @@ describe('foldPlan with chips', () => {
     baseGw: 10,
   };
 
-  it('wildcard week: unlimited free transfers, no hit, FT bank still accrues', () => {
+  it('wildcard week: unlimited free transfers, no hit, FT bank carried over', () => {
     const plan = {
       version: 1 as const,
       entryId: 1,
@@ -266,8 +266,8 @@ describe('foldPlan with chips', () => {
     const [wcWeek, after] = foldPlan(base, plan, players, 12);
     expect(wcWeek.hits).toBe(0);
     expect(wcWeek.used).toBe(3);
-    // Entering GW12: the wildcard didn't consume the banked FT → 1 + 1 = 2
-    expect(after.freeTransfers).toBe(2);
+    // Entering GW12: the wildcard neither spends the banked FT nor adds one
+    expect(after.freeTransfers).toBe(1);
   });
 
   it('bench boost / triple captain do NOT make transfers free', () => {

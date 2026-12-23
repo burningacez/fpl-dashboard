@@ -150,8 +150,8 @@ describe('freeTransfersAfter', () => {
     expect(freeTransfersAfter(1, 3)).toBe(1); // over-spent, floors at 0, +1
   });
 
-  it('ignores used transfers on a wildcard/free-hit week', () => {
-    expect(freeTransfersAfter(2, 8, true)).toBe(3); // used ignored → 2 + 1
+  it('carries the bank through a wildcard/free-hit week unchanged', () => {
+    expect(freeTransfersAfter(2, 8, true)).toBe(2); // nothing spent, no +1
   });
 });
 

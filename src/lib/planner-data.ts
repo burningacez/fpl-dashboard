@@ -47,6 +47,9 @@ export type PlannerPlayerRow = PlannerPlayer & {
   transfers_out_event: number;
   /** Signed % progress to the next price change (100 = threshold). */
   price_change_percent: number;
+  /** Where FPL predicts that % will stand at the next 00:00 UK update; null
+   *  when FPL publishes no prediction for the player. */
+  price_change_predicted: number | null;
   total_points: number;
   form: string;
   points_per_game: string;
@@ -137,19 +140,57 @@ export interface PriceOutlook {
   direction: PriceDirection;
   /** Absolute progress toward the threshold, as a percentage (100 = at it). */
   progress: number;
+  /** Signed % expected at tonight's update (today's figure if unpredicted). */
+  tonight: number;
   /** Plain-language likelihood, e.g. 'Very likely'. */
   label: string;
   /** Net transfers this gameweek (in minus out) — what drives the change. */
   netTransfers: number;
-  /** True once the threshold is reached and a change is expected tonight. */
+  /** True when a change is expected at tonight's update. */
   imminent: boolean;
 }
 
+/** Tonight's figure out of FPL's per-update projections (offset 0 = tonight). */
+export function predictedPercent(
+  projections: { offset: number; projected_percent: string }[] | null | undefined,
+): number | null {
+  const pct = parseFloat(projections?.find((p) => p.offset === 0)?.projected_percent ?? '');
+  return Number.isFinite(pct) ? pct : null;
+}
+
+/** Signed % expected at tonight's update, or today's where FPL predicts none. */
+export function tonightPercent(player: PlannerPlayerRow): number {
+  return player.price_change_predicted ?? player.price_change_percent ?? 0;
+}
+
 /**
- * How likely a player's price is to move, from FPL's own progress-to-threshold
- * field. FPL publishes no "will change tonight" flag, so this is a reading of
- * `price_change_percent`: magnitude is the progress toward a change (100 = at
- * the threshold), and the sign is the direction.
+ * Whole percent, truncated rather than rounded: 99.7% has not reached the
+ * threshold, so it must not read as 100%.
+ */
+export const wholePercent = (pct: number) => Math.trunc(Math.abs(pct));
+
+const signedArrow = (pct: number) => (pct > 0 ? '▲' : pct < 0 ? '▼' : '');
+
+/**
+ * Progress now and where FPL predicts it ends the day, e.g. "▲ 85→102%". The
+ * second arrow only appears when the prediction is for the other direction.
+ */
+export function priceMoveText(player: PlannerPlayerRow): string {
+  const now = player.price_change_percent || 0;
+  const predicted = player.price_change_predicted;
+  if (!now && !predicted) return '—';
+  const arrow = signedArrow(now || (predicted ?? 0));
+  const nowText = `${arrow} ${wholePercent(now)}`;
+  if (predicted == null) return `${nowText}%`;
+  const turn = now * predicted < 0 ? signedArrow(predicted) : '';
+  return `${nowText}→${turn}${wholePercent(predicted)}%`;
+}
+
+/**
+ * How likely a player's price is to move, from FPL's own price-change fields.
+ * `price_change_percent` is progress so far: magnitude is how close a change is
+ * (100 = at the threshold), sign is the direction. Changes are only applied at
+ * midnight, so the verdict reads FPL's prediction for then, not today's figure.
  *
  * Pre-season, and before any transfers happen, that field is 0 for everyone —
  * hence the 'none' direction rather than a fabricated prediction. Net transfers
@@ -159,17 +200,21 @@ export function priceChangeOutlook(player: PlannerPlayerRow): PriceOutlook {
   const pct = player.price_change_percent || 0;
   const netTransfers = (player.transfers_in_event || 0) - (player.transfers_out_event || 0);
   const progress = Math.abs(pct);
-  const direction: PriceDirection = pct > 0 ? 'rise' : pct < 0 ? 'fall' : 'none';
+  const tonight = tonightPercent(player);
+  const expected = Math.abs(tonight);
+  // Direction follows the prediction, so a verdict and its colour agree.
+  const lean = tonight || pct;
+  const direction: PriceDirection = lean > 0 ? 'rise' : lean < 0 ? 'fall' : 'none';
 
   let label: string;
   if (direction === 'none') label = 'No movement yet';
-  else if (progress >= 100) label = 'Expected tonight';
-  else if (progress >= 75) label = 'Very likely';
-  else if (progress >= 50) label = 'Possible';
-  else if (progress >= 25) label = 'Building';
+  else if (expected >= 100) label = 'Expected tonight';
+  else if (expected >= 75) label = 'Very likely';
+  else if (expected >= 50) label = 'Possible';
+  else if (expected >= 25) label = 'Building';
   else label = 'Unlikely';
 
-  return { direction, progress, label, netTransfers, imminent: progress >= 100 };
+  return { direction, progress, tonight, label, netTransfers, imminent: expected >= 100 };
 }
 
 /** FPL's decimal-string stats (form, xGI, ICT…) as numbers. */

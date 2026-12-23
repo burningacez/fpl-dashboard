@@ -322,7 +322,7 @@ export function buildPlannerTour(ctx: PlannerTourContext): Tour {
       id: 'ft',
       title: 'Free transfers',
       body:
-        'FPL does not publish this, so it is derived from your transfer history. − and + correct it, and every later week recalculates. “check” means the derivation was not confident.',
+        'The coming week is worked out from your FPL record. Every week after it follows from the transfers and chips you plan here.',
       target: A.tileFt,
     },
     {
@@ -382,7 +382,7 @@ export function buildPlannerTour(ctx: PlannerTourContext): Tour {
       id: 'card-live',
       title: 'Price, form, season',
       body:
-        'How close he is to a price change and which way, the net transfers behind it, form, points per game and ownership. Season totals on the right.',
+        'How close he is to a price change now, where FPL predicts that will be by midnight, the net transfers behind it, form, points per game and ownership. Season totals on the right.',
       target: A.playerLedger,
       when: () => !preSeason,
     },
@@ -483,7 +483,7 @@ export function buildPlannerTour(ctx: PlannerTourContext): Tour {
       id: 'predicted',
       title: 'Predicted',
       body:
-        'Progress towards each player’s next price change: 100% is the threshold, changes land at midnight UK, ringed means imminent.',
+        'Progress towards each player’s next price change now, and where FPL predicts it will be at midnight UK, when changes land. 100% is the threshold.',
       target: A.pricesList,
       when: () => ctx.hasPredictedPrices,
     },

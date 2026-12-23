@@ -22,8 +22,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Base squad state for the planner: the manager's current real squad with
- * selling/purchase prices, bank, team value, chips used, and a heuristic
- * free-transfer count (the FPL API exposes no FT field, so we derive it).
+ * selling/purchase prices, bank, team value, chips used, and the free
+ * transfers available for the next deadline (see deriveFreeTransfers).
  *
  * Pre-season there is no squad to fetch — FPL only publishes picks once the
  * GW1 deadline passes — so the route reports `preSeason` instead and the
@@ -134,14 +134,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ entr
       };
     });
 
-    // Free-transfer derivation: simulate from GW1 (see deriveFreeTransfers).
-    // The fold consumes this as "FT available entering currentGw + 1", so the
-    // simulation includes the current gameweek's own transfers.
-    const { freeTransfers: ft, confident, transfersByGw } = deriveFreeTransfers(
-      history.current ?? [],
-      chipByGw,
-      currentGw,
-    );
+    // The count for the coming deadline, so the current gameweek's own
+    // transfers are included. Weeks beyond it are the client fold's job.
+    const freeTransfers = deriveFreeTransfers(history.current ?? [], chipByGw, currentGw);
 
     return NextResponse.json({
       entryId,
@@ -153,8 +148,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ entr
       chipsUsed: (history.chips ?? []).map((c: any) => ({ name: c.name, event: c.event })),
       picks: outPicks,
       approximatePrices,
-      freeTransfers: ft,
-      freeTransfersDerivation: { confident, transfersByGw },
+      freeTransfers,
     });
   } catch (error: any) {
     return routeErrorResponse(error);

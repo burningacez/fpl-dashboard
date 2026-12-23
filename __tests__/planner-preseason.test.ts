@@ -386,41 +386,61 @@ describe('deriveFreeTransfers', () => {
     // Squad selection before the GW1 deadline is not a transfer, so nothing
     // banks on top of the first free transfer.
     const d = deriveFreeTransfers(rows([[1, 0]]), noChips, 1);
-    expect(d.freeTransfers).toBe(1);
+    expect(d).toBe(1);
   });
 
   it('banks an unused transfer, so GW3 opens with two', () => {
     const d = deriveFreeTransfers(rows([[1, 0], [2, 0]]), noChips, 2);
-    expect(d.freeTransfers).toBe(2);
+    expect(d).toBe(2);
   });
 
   it('spends the bank when transfers are made', () => {
     const d = deriveFreeTransfers(rows([[1, 0], [2, 1], [3, 0]]), noChips, 3);
     // GW2 opens with 1, one used → GW3 opens with 1, unused → GW4 opens with 2.
-    expect(d.freeTransfers).toBe(2);
+    expect(d).toBe(2);
   });
 
   it('caps the bank at five', () => {
     const quiet = Array.from({ length: 12 }, (_, i) => [i + 1, 0] as [number, number]);
-    expect(deriveFreeTransfers(rows(quiet), noChips, 12).freeTransfers).toBe(MAX_FREE_TRANSFERS);
+    expect(deriveFreeTransfers(rows(quiet), noChips, 12)).toBe(MAX_FREE_TRANSFERS);
   });
 
   it('ignores transfers made on a wildcard week', () => {
     const chips = new Map([[3, 'wildcard']]);
     const d = deriveFreeTransfers(rows([[1, 0], [2, 0], [3, 8]]), chips, 3);
-    // The eight wildcard moves are free, so the bank still accrues normally.
-    expect(d.freeTransfers).toBe(3);
+    // The eight wildcard moves are free, and the two saved carry over with no +1.
+    expect(d).toBe(2);
   });
 
   it('ignores gameweeks beyond the current one', () => {
     const d = deriveFreeTransfers(rows([[1, 0], [2, 0], [9, 5]]), noChips, 2);
-    expect(d.transfersByGw).toEqual({ 1: 0, 2: 0 });
-    expect(d.freeTransfers).toBe(2);
+    expect(d).toBe(2);
   });
 
-  it('loses confidence when a hit is recorded with no transfers', () => {
-    const odd = [{ event: 1, event_transfers: 0 }, { event: 2, event_transfers: 0, event_transfers_cost: 4 }];
-    expect(deriveFreeTransfers(odd, noChips, 2).confident).toBe(false);
+  it('keeps the bank unchanged through a free hit', () => {
+    const chips = new Map([[4, 'freehit']]);
+    // GW2 and GW3 quiet: three entering GW4, still three entering GW5.
+    expect(deriveFreeTransfers(rows([[1, 0], [2, 0], [3, 0], [4, 6]]), chips, 4)).toBe(3);
+  });
+
+  it('gives a manager who joined late one free transfer in their second week', () => {
+    expect(deriveFreeTransfers(rows([[6, 0]]), noChips, 6)).toBe(1);
+    expect(deriveFreeTransfers(rows([[6, 0], [7, 0]]), noChips, 7)).toBe(2);
+  });
+
+  it('trusts what FPL charged over the replay', () => {
+    const charged = [
+      { event: 1, event_transfers: 0 },
+      { event: 2, event_transfers: 0 },
+      { event: 3, event_transfers: 1, event_transfers_cost: 4 },
+      { event: 4, event_transfers: 0 },
+    ];
+    // A hit on a single move means none were available that week.
+    expect(deriveFreeTransfers(charged, noChips, 3)).toBe(1);
+    expect(deriveFreeTransfers(charged, noChips, 4)).toBe(2);
+    // Four free moves prove a top-up to at least four.
+    const free = [{ event: 1 }, { event: 2, event_transfers: 4, event_transfers_cost: 0 }];
+    expect(deriveFreeTransfers(free, noChips, 2)).toBe(1);
   });
 });
 

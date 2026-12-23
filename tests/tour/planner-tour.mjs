@@ -103,6 +103,7 @@ for (const [typeStr, prices] of Object.entries(LADDER)) {
           transfers_in_event: MIDSEASON ? scored * 100 : 0,
           transfers_out_event: 0,
           price_change_percent: MIDSEASON ? ((id * 37) % 199) - 99 : 0,
+          price_change_predicted: MIDSEASON ? (((id * 37) % 199) - 99) * 1.2 : null,
           total_points: scored,
           form: MIDSEASON ? (scored / 10).toFixed(1) : '0.0',
           points_per_game: MIDSEASON ? (scored / 11).toFixed(1) : '0.0',
@@ -212,7 +213,6 @@ function midseasonSquad() {
     picks,
     approximatePrices: false,
     freeTransfers: 1,
-    freeTransfersDerivation: { confident: true, transfersByGw: {} },
   };
 }
 
