@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { predictedPercent } from '@/lib/planner-data';
 import { fetchBootstrap, fetchFixtures } from '@/server/fpl/client';
 import type { Bootstrap } from '@/server/fpl/types';
 import { routeErrorResponse } from '@/server/api-envelope';
@@ -49,8 +50,9 @@ function project(bootstrap: Bootstrap, fixtures: any[]): any {
       transfers_in_event: p.transfers_in_event,
       transfers_out_event: p.transfers_out_event,
       // Parsed to a signed number: magnitude = progress to threshold (100),
-      // sign = assumed direction (positive rise / negative fall).
+      // sign = direction (positive rise / negative fall).
       price_change_percent: parseFloat(p.price_change_percent) || 0,
+      price_change_predicted: predictedPercent(p.price_change_projections),
       total_points: p.total_points,
       form: p.form,
       points_per_game: p.points_per_game,

@@ -43,6 +43,8 @@ interface SchedulerState {
   bonusConfirmationGW: number | null;
   // Pre-season only: watches the league roster for new entrants (no legacy equivalent)
   preSeasonRosterInterval: ReturnType<typeof setInterval> | null;
+  // Keeps price-change figures current between live windows (no legacy equivalent)
+  pricePollInterval?: ReturnType<typeof setInterval> | null;
   // Re-entrancy guard for scheduleRefreshes (boot can run more than once in dev)
   isScheduling: boolean;
 }
@@ -347,7 +349,33 @@ export function stopPreSeasonRosterPolling(): void {
   sched.preSeasonRosterInterval = null;
 }
 
+// =============================================================================
+// PRICE POLLING
+// =============================================================================
+// FPL's price-change progress and its midnight prediction arrive in bootstrap.
+// Live polling re-reads that every minute; between match windows nothing does,
+// and the first visitor would be served whatever was cached hours ago. This
+// only refreshes the in-memory bootstrap: no recalculation, no Redis writes.
+
+export const PRICE_POLL_MS = 2 * 60 * 60 * 1000;
+
+export function startPricePolling(): void {
+  // Deliberately not one of scheduledJobs: those are torn down on every
+  // reschedule, which would keep restarting the two-hour clock.
+  if (sched.pricePollInterval) return;
+  sched.pricePollInterval = setInterval(async () => {
+    if (sched.isLivePolling) return;
+    try {
+      await fetchBootstrapFresh();
+      console.log('[Prices] Refreshed price-change predictions');
+    } catch (error: any) {
+      console.error('[Prices] Refresh failed:', error.message);
+    }
+  }, PRICE_POLL_MS);
+}
+
 export async function scheduleRefreshes(): Promise<void> {
+  startPricePolling();
   // Re-entrancy guard: boot can run more than once in dev, and overlapping
   // runs would double-schedule jobs. Later legitimate reschedules still run.
   if (sched.isScheduling) {

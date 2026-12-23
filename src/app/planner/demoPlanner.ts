@@ -86,7 +86,6 @@ export interface DemoPlanner {
     picks: (SquadSlot & { position: number; isCaptain: boolean; isViceCaptain: boolean })[];
     approximatePrices: false;
     freeTransfers: number;
-    freeTransfersDerivation: { confident: boolean; transfersByGw: Record<number, number> };
   };
   /** A plan with something already in it, so nothing points at an empty page. */
   plan: PlannerPlan;
@@ -288,7 +287,6 @@ export function buildDemoPlanner(
       picks,
       approximatePrices: false,
       freeTransfers,
-      freeTransfersDerivation: { confident: true, transfersByGw: {} },
     },
     plan: {
       version: 1,

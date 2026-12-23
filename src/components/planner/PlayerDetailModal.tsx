@@ -22,6 +22,7 @@ import {
   availability,
   priceChangeOutlook,
   upcomingFixtures,
+  wholePercent,
   type PlannerData,
   type PlannerPlayerRow,
 } from '@/lib/planner-data';
@@ -47,6 +48,16 @@ function headerName(first: string, second: string, webName: string): string {
   if (full.length <= NAME_LIMIT) return full;
   const initialled = first && second ? `${first[0]}. ${second}` : full;
   return initialled.length <= NAME_LIMIT ? initialled : webName;
+}
+
+/** Progress to a price change, with its direction: "▲ 85%". */
+function signedPercent(pct: number): string {
+  if (!pct) return '0%';
+  return `${pct > 0 ? '▲' : '▼'} ${wholePercent(pct)}%`;
+}
+
+function percentTone(pct: number): string {
+  return pct > 0 ? 'text-positive' : pct < 0 ? 'text-negative' : 'text-faint';
 }
 
 /** Glyphs for the action row. Keyed by intent, not by caller. */
@@ -114,10 +125,11 @@ export function PlayerDetailModal({
         </>
       ),
     },
+    { label: 'Progress now', value: signedPercent(player.price_change_percent), tone: percentTone(player.price_change_percent) },
     {
-      label: outlook.direction === 'none' ? 'Movement' : rise ? 'To a rise' : 'To a fall',
-      value: outlook.direction === 'none' ? 'None yet' : `${outlook.progress.toFixed(0)}%`,
-      tone: outlook.direction === 'none' ? 'text-faint' : moveTone,
+      label: 'By midnight',
+      value: player.price_change_predicted == null ? '—' : signedPercent(player.price_change_predicted),
+      tone: percentTone(player.price_change_predicted ?? 0),
     },
     { label: 'Net transfers', value: formatCompact(outlook.netTransfers) },
     { label: 'Form', value: player.form || '0.0' },

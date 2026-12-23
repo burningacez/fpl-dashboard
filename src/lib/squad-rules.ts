@@ -83,9 +83,6 @@ export interface PlannerPlan {
    *  against a fresh fetch means the real team changed and a rebase is needed. */
   baseSquadHash: string;
   updatedAt: number;
-  /** Manual free-transfer override for the base state (the server-side
-   *  derivation is heuristic; the UI lets the user correct it). */
-  ftOverride?: number;
   /** Keyed by gameweek id as a string (JSON-friendly). */
   weeks: Record<string, PlannerWeek>;
 }
@@ -536,12 +533,13 @@ export function swapLineupSlots(
 /**
  * Free transfers available entering the NEXT gameweek, given `ft` entering
  * this one and `used` transfers made. FPL 2024+ rule: bank up to 5.
- * On wildcard/free-hit weeks (`chipActive`) transfers are free, so `used`
- * counts as 0 — the FT bank still accrues by 1.
+ * A wildcard/free-hit week (`chipActive`) leaves the bank exactly as it was:
+ * the chip's transfers don't spend it, and the week's own +1 isn't added
+ * either. Four saved before a free hit is four after it, not five.
  */
 export function freeTransfersAfter(ft: number, used: number, chipActive = false): number {
-  const effectiveUsed = chipActive ? 0 : used;
-  return Math.min(MAX_FREE_TRANSFERS, Math.max(ft - effectiveUsed, 0) + 1);
+  if (chipActive) return ft;
+  return Math.min(MAX_FREE_TRANSFERS, Math.max(ft - used, 0) + 1);
 }
 
 /**
@@ -560,45 +558,40 @@ export interface FreeTransferHistoryRow {
   event_transfers_cost?: number;
 }
 
-export interface FreeTransferDerivation {
-  /** Free transfers available entering `currentGw + 1`. */
-  freeTransfers: number;
-  /** False when the history looks inconsistent and the user should check it. */
-  confident: boolean;
-  transfersByGw: Record<number, number>;
-}
-
 /**
- * Derive free transfers by simulating from GW1 — the FPL API exposes no FT
- * field, so it has to be reconstructed from the transfer history.
+ * Free transfers available entering `currentGw + 1`, from FPL's own record of
+ * every completed deadline.
  *
- * GW1 deliberately does NOT accrue. Squad selection before the first deadline
- * isn't a transfer, and FPL's first free transfer is the one you take into GW2:
- * a manager who made no GW1 transfers enters GW2 with 1, not 2.
+ * FPL only publishes the count itself on the signed-in my-team endpoint, so
+ * from public data it is replayed from the manager's transfer history. The
+ * replay is anchored to what FPL actually charged: the points hit fixes the
+ * number that was available that week (used minus hit / 4), and free moves
+ * prove there were at least that many. So a balance the rules alone wouldn't
+ * predict, such as a one-off top-up, corrects itself.
+ *
+ * The first week in the history deliberately does NOT accrue. Picking a squad
+ * isn't a transfer, and the first free transfer is the one you take into the
+ * next week: that holds for GW1 and for anyone who joined later.
  */
 export function deriveFreeTransfers(
   rows: FreeTransferHistoryRow[],
   chipByGw: Map<number, string>,
   currentGw: number,
-): FreeTransferDerivation {
+): number {
+  const played = rows.filter((r) => r.event <= currentGw).sort((a, b) => a.event - b.event);
   let ft = 1;
-  let confident = rows.length >= currentGw - 1;
-  const transfersByGw: Record<number, number> = {};
 
-  for (const row of rows) {
-    if (row.event > currentGw) continue;
+  for (const row of played.slice(1)) {
     const used = row.event_transfers ?? 0;
-    transfersByGw[row.event] = used;
-    // The seed of 1 already represents "entering GW2", so GW1 must not accrue
-    // on top of it.
-    if (row.event > 1) {
-      ft = freeTransfersAfter(ft, used, isFreeTransferChip(chipByGw.get(row.event)));
+    const cost = row.event_transfers_cost ?? 0;
+    const chipActive = isFreeTransferChip(chipByGw.get(row.event));
+    if (!chipActive && used > 0) {
+      ft = cost > 0 ? Math.max(0, used - cost / HIT_POINTS) : Math.max(ft, used);
     }
-    // A paid hit with 0 transfers recorded is a data inconsistency.
-    if ((row.event_transfers_cost ?? 0) > 0 && used === 0) confident = false;
+    ft = freeTransfersAfter(ft, used, chipActive);
   }
 
-  return { freeTransfers: ft, confident, transfersByGw };
+  return ft;
 }
 
 // =============================================================================
@@ -609,7 +602,7 @@ export function deriveFreeTransfers(
  * Fold a plan into per-gameweek states, week by week from baseGw+1 upward.
  * Each week applies its transfers to the PREVIOUS week's squad/bank, computes
  * hits with chip awareness (wildcard/free-hit → free transfers, FT bank
- * untouched) and validates the resulting squad.
+ * carried over unchanged) and validates the resulting squad.
  *
  * Weeks with no plan entry still produce a state (FT accrues, squad carries).
  * `throughGw` (optional) extends the fold beyond the last planned week so the
@@ -679,7 +672,9 @@ export function foldPlan(
       chip,
     });
 
-    ft = freeTransfersAfter(ft, used, free);
+    // An unlimited week isn't a chip: nothing is spent, but the first free
+    // transfer still arrives for the week after it.
+    ft = freeTransfersAfter(ft, unlimited ? 0 : used, chipActive);
     squad = ordered;
     bank = applied.bank;
   }

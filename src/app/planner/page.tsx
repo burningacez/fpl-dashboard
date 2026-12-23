@@ -19,7 +19,6 @@ import {
   validateSquad,
   isVacantSlot,
   vacatedElement,
-  MAX_FREE_TRANSFERS,
   POSITION_NAMES,
   POSITION_QUOTAS,
   SQUAD_SIZE,
@@ -45,6 +44,9 @@ import {
   fixturesForTeam,
   num,
   priceChangeOutlook,
+  priceMoveText,
+  tonightPercent,
+  wholePercent,
   upcomingFixtures,
   type PlannerData,
   type PlannerPlayerRow,
@@ -162,7 +164,6 @@ interface SquadData {
   picks: (SquadSlot & { position: number; isCaptain: boolean; isViceCaptain: boolean })[];
   approximatePrices: boolean;
   freeTransfers: number;
-  freeTransfersDerivation: { confident: boolean; transfersByGw: Record<number, number> };
 }
 
 /** Pre-season reply from /api/planner/squad: there is no squad to fetch yet. */
@@ -417,7 +418,6 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
       picks: slots.map((s, i) => ({ ...s, position: i + 1, isCaptain: false, isViceCaptain: false })),
       approximatePrices: false,
       freeTransfers: 0,
-      freeTransfersDerivation: { confident: true, transfersByGw: {} },
     };
   }, [squadRes, data, draft, playersById, entryId]);
 
@@ -523,7 +523,6 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
     [squad],
   );
 
-  const effectiveFt = activePlan?.ftOverride ?? squad?.freeTransfers ?? 1;
   const chipSecondHalfStartGw = getSeasonConfig(season)?.chipSecondHalfStartGw ?? 20;
 
   const states: GwState[] = useMemo(() => {
@@ -532,7 +531,8 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
       {
         squad: baseSquad,
         bank: squad.bank,
-        freeTransfers: effectiveFt,
+        // FPL's count for the coming deadline; the fold infers the weeks after.
+        freeTransfers: squad.freeTransfers,
         baseGw: squad.gw,
         // Pre-season the base is the draft at gw 0, so GW1's changes are squad
         // edits before the deadline: free, and not counted as transfers.
@@ -542,7 +542,7 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
       playersById as Map<number, PlannerPlayer>,
       squad.gw + HORIZON,
     );
-  }, [activePlan, squad, data, baseSquad, effectiveFt, playersById]);
+  }, [activePlan, squad, data, baseSquad, playersById]);
 
   const activeState = states.find((s) => s.gw === activeGw) ?? null;
 
@@ -559,9 +559,9 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
     return {
       bank: squad.bank,
       value: squad.picks.reduce((sum, p) => sum + p.sellingPrice, 0) + squad.bank,
-      freeTransfers: effectiveFt,
+      freeTransfers: squad.freeTransfers,
     };
-  }, [states, activeGw, squad, effectiveFt]);
+  }, [states, activeGw, squad]);
 
   // ---- mutations ----
   const mutateWeek = useCallback(
@@ -1010,9 +1010,6 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
             state={activeState}
             previous={previousSnapshot}
             previousGw={activeGw - 1 > squad.gw ? activeGw - 1 : null}
-            derivedFt={squad.freeTransfers}
-            ftConfident={squad.freeTransfersDerivation.confident}
-            setPlan={setActivePlan}
           />
 
           {/* chip selector for the active GW */}
@@ -1223,17 +1220,11 @@ function PlanStats({
   state,
   previous,
   previousGw,
-  derivedFt,
-  ftConfident,
-  setPlan,
 }: {
   state: GwState;
   previous: PlanSnapshot | null;
   /** Gameweek the delta compares against; null when it's the current squad. */
   previousGw: number | null;
-  derivedFt: number;
-  ftConfident: boolean;
-  setPlan: (fn: (p: PlannerPlan | null) => PlannerPlan | null) => void;
 }) {
   const now = snapshotOf(state);
   const since = previousGw != null ? `since GW${previousGw}` : 'since your current squad';
@@ -1261,10 +1252,7 @@ function PlanStats({
               Unlimited
             </span>
           ) : (
-            <>
-              <span className="text-xl font-extrabold text-accent">{state.freeTransfers}</span>
-              <FtOverride setPlan={setPlan} derived={derivedFt} confident={ftConfident} />
-            </>
+            <span className="text-xl font-extrabold text-accent">{state.freeTransfers}</span>
           )}
         </div>
         {state.unlimited ? (
@@ -1306,34 +1294,6 @@ function Delta({ tenths, since, money }: { tenths: number; since: string; money?
     >
       {up ? '▲' : '▼'} {magnitude}
     </div>
-  );
-}
-
-function FtOverride({
-  setPlan,
-  derived,
-  confident,
-}: {
-  setPlan: (fn: (p: PlannerPlan | null) => PlannerPlan | null) => void;
-  /** Server-derived FT count — the base the first +/- tap adjusts from. */
-  derived: number;
-  confident: boolean;
-}) {
-  const set = (delta: number) =>
-    setPlan((p) =>
-      p
-        ? {
-            ...p,
-            ftOverride: Math.max(0, Math.min(MAX_FREE_TRANSFERS, (p.ftOverride ?? derived) + delta)),
-          }
-        : p,
-    );
-  return (
-    <span className="flex items-center gap-1" title={confident ? 'Adjust starting free transfers' : 'Derived value may be off. Adjust it'}>
-      <button onClick={() => set(-1)} className="rounded border border-edge px-1.5 text-sm leading-none">−</button>
-      <button onClick={() => set(1)} className="rounded border border-edge px-1.5 text-sm leading-none">+</button>
-      {!confident && <span className="text-[0.6rem] text-warning">check</span>}
-    </span>
   );
 }
 
@@ -1453,19 +1413,27 @@ function PitchStat({ value, title }: { value: string; title: string }) {
 // and before any transfers land the field is 0 for everyone, so say so rather
 // than leaving the line blank and looking like a rendering fault.
 function PitchPriceIndicator({ player }: { player: PlannerPlayerRow }) {
-  const { direction, progress, label, netTransfers, imminent } = priceChangeOutlook(player);
+  const { direction, label, netTransfers, imminent } = priceChangeOutlook(player);
   const transfers = `${netTransfers > 0 ? '+' : ''}${netTransfers.toLocaleString('en-GB')} net transfers`;
 
   if (direction === 'none') return <PitchStat value="—" title={`${label} · ${transfers}`} />;
 
   return (
     <span
-      className={`mt-0.5 rounded px-1 text-[0.55rem] font-bold leading-tight ${direction === 'rise' ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative'} ${imminent ? 'ring-1 ring-current' : ''}`}
-      title={`${label} · ${progress.toFixed(0)}% of the way to a ${direction} · ${transfers}`}
+      className={`mt-0.5 whitespace-nowrap rounded px-0.5 text-[0.55rem] font-bold leading-tight ${direction === 'rise' ? 'bg-positive-soft text-positive' : 'bg-negative-soft text-negative'} ${imminent ? 'ring-1 ring-current' : ''}`}
+      title={`${label} · ${priceMoveTitle(player)} · ${transfers}`}
     >
-      {direction === 'rise' ? '▲' : '▼'} {progress.toFixed(0)}%
+      {priceMoveText(player)}
     </span>
   );
+}
+
+/** The two halves of priceMoveText spelled out, for tooltips. */
+function priceMoveTitle(player: PlannerPlayerRow): string {
+  const now = `${wholePercent(player.price_change_percent)}% now`;
+  return player.price_change_predicted == null
+    ? now
+    : `${now}, ${wholePercent(player.price_change_predicted)}% predicted by midnight UK`;
 }
 
 /**
@@ -1535,10 +1503,10 @@ function PitchLegend({ detail }: { detail: PitchDetail }) {
         <span className="flex items-center gap-1">
           <span className="rounded bg-negative-soft px-1 font-bold text-negative">▼</span>falling
         </span>
-        <span>% = progress to the next change</span>
+        <span>% to the next change: now → predicted by midnight UK</span>
         <span className="flex items-center gap-1">
-          <span className="rounded px-1 font-bold text-positive ring-1 ring-current">▲</span>at the
-          threshold
+          <span className="rounded px-1 font-bold text-positive ring-1 ring-current">▲</span>change
+          expected tonight
         </span>
         <span className="flex items-center gap-1">
           <span className="rounded px-1 font-bold text-faint">—</span>no movement yet
@@ -2569,11 +2537,9 @@ function FdrLegend() {
 
 // =============================================================================
 // Prices — two modes:
-//  • Predicted: players nearest the price-change threshold, from the new
-//    2026/27 `price_change_percent` field (100 = threshold, sign = direction).
-//    OFFERED ONLY once real (non-zero) values exist — the field's semantics
-//    are unverified until FPL publishes live values, so no sample/placeholder
-//    content ships to users.
+//  • Predicted: players FPL expects to be nearest the threshold at tonight's
+//    update, with progress so far alongside (100 = threshold, sign =
+//    direction). OFFERED ONLY once real (non-zero) values exist.
 //  • Recent: realized changes already applied (cost_change_event/start).
 // Squad-independent.
 // =============================================================================
@@ -2634,15 +2600,16 @@ function PredictedMovers({
 }) {
   const [count, setCount] = useState<number>(20);
 
-  // "Nearest the threshold" = largest magnitude toward each direction.
+  // Ranked on where FPL expects each player to end the day, since that is what
+  // decides tonight's changes.
   const { rises, drops } = useMemo(() => {
     const rises = data.players
-      .filter((p) => p.price_change_percent > 0)
-      .sort((a, b) => b.price_change_percent - a.price_change_percent)
+      .filter((p) => tonightPercent(p) > 0)
+      .sort((a, b) => tonightPercent(b) - tonightPercent(a))
       .slice(0, count);
     const drops = data.players
-      .filter((p) => p.price_change_percent < 0)
-      .sort((a, b) => a.price_change_percent - b.price_change_percent)
+      .filter((p) => tonightPercent(p) < 0)
+      .sort((a, b) => tonightPercent(a) - tonightPercent(b))
       .slice(0, count);
     return { rises, drops };
   }, [data.players, count]);
@@ -2651,7 +2618,8 @@ function PredictedMovers({
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[0.7rem] text-muted">
-          Progress to the next price change · 100% = threshold · applied 00:00 UK.
+          Progress to the next price change now, and where FPL predicts it will be at 00:00 UK, when changes
+          are applied · 100% = threshold.
         </p>
         <label className="flex items-center gap-1.5 text-sm text-muted">
           Show top
@@ -2696,6 +2664,10 @@ function PredictedList({
         <p className="text-sm text-faint">None.</p>
       ) : (
         <div className="flex flex-col divide-y divide-edge">
+          <div className="flex justify-end gap-2 pb-1 text-[0.6rem] font-bold uppercase tracking-wide text-muted">
+            <span className="w-14 text-right">Now</span>
+            <span className="w-14 text-right">Midnight</span>
+          </div>
           {players.map((p) => (
             <div key={p.id} className="flex items-center gap-2 py-1.5 text-sm">
               <span className="w-9 shrink-0 text-xs font-semibold text-muted">
@@ -2708,6 +2680,7 @@ function PredictedList({
               </span>
               <span className="shrink-0 tabular-nums text-muted">{formatPrice(p.now_cost)}</span>
               <PricePctBadge pct={p.price_change_percent} />
+              <PricePctBadge pct={p.price_change_predicted} predicted />
             </div>
           ))}
         </div>
@@ -2716,17 +2689,24 @@ function PredictedList({
   );
 }
 
-// A signed price-change-progress %. Magnitude toward 100 (threshold); at/over
-// 100 it's expected to cross at the next 00:00 UK update, so we emphasise it.
-function PricePctBadge({ pct }: { pct: number }) {
-  const up = pct > 0;
-  const crossing = Math.abs(pct) >= 100;
+// A signed price-change-progress %, either as it stands or as FPL predicts it
+// for midnight. A prediction at/over 100 is a change expected tonight, so that
+// is the one we emphasise.
+function PricePctBadge({ pct, predicted }: { pct: number | null; predicted?: boolean }) {
+  if (!pct) {
+    return (
+      <span className="w-14 shrink-0 text-right font-bold tabular-nums text-faint">
+        {pct == null ? '—' : '0%'}
+      </span>
+    );
+  }
+  const crossing = predicted && Math.abs(pct) >= 100;
   return (
     <span
-      className={`w-14 shrink-0 text-right font-bold tabular-nums ${up ? 'text-positive' : 'text-negative'} ${crossing ? 'underline decoration-dotted' : ''}`}
-      title={crossing ? 'Over threshold: expected to change at 00:00 UK' : undefined}
+      className={`w-14 shrink-0 whitespace-nowrap text-right text-xs font-bold leading-5 tabular-nums ${pct > 0 ? 'text-positive' : 'text-negative'} ${crossing ? 'underline decoration-dotted' : ''}`}
+      title={crossing ? 'Expected to change at 00:00 UK' : undefined}
     >
-      {up ? '▲' : '▼'} {Math.abs(pct).toFixed(0)}%
+      {pct > 0 ? '▲' : '▼'} {wholePercent(pct)}%
     </span>
   );
 }
@@ -2942,18 +2922,25 @@ function TransferFooter({
 const SORTS = {
   points: { label: 'Total points', column: 'Pts', value: (p: PlannerPlayerRow) => p.total_points },
   price: { label: 'Price', column: '£', value: (p: PlannerPlayerRow) => p.now_cost },
-  // Price movement is signed, so it takes two entries rather than one: sorting
+  // Price movement is signed, so each figure takes two entries rather than one: sorting
   // it a single way would bury every faller below several hundred risers,
   // which is no use to anyone deciding who to sell before tonight's changes.
+  // All four sit under the price in the £ column, so none needs its own.
   priceRise: {
     label: 'Price movement (rising)',
-    column: 'Move',
+    column: '£',
     value: (p: PlannerPlayerRow) => p.price_change_percent,
   },
   priceFall: {
     label: 'Price movement (falling)',
-    column: 'Move',
+    column: '£',
     value: (p: PlannerPlayerRow) => -p.price_change_percent,
+  },
+  tonightRise: { label: 'Predicted tonight (rising)', column: '£', value: tonightPercent },
+  tonightFall: {
+    label: 'Predicted tonight (falling)',
+    column: '£',
+    value: (p: PlannerPlayerRow) => -tonightPercent(p),
   },
   form: { label: 'Form', column: 'Form', value: (p: PlannerPlayerRow) => num(p.form) },
   ppg: { label: 'Points per match', column: 'PPM', value: (p: PlannerPlayerRow) => num(p.points_per_game) },
@@ -2990,14 +2977,6 @@ function sortCell(key: SortKey, p: PlannerPlayerRow): string {
       return formatPrice(p.now_cost);
     case 'ownership':
       return `${p.selected_by_percent}%`;
-    // Both movement sorts show the real direction, not the sort's own sign, so
-    // the falling list reads ▼ rather than an inverted positive number.
-    case 'priceRise':
-    case 'priceFall': {
-      const { direction, progress } = priceChangeOutlook(p);
-      if (direction === 'none') return '—';
-      return `${direction === 'rise' ? '▲' : '▼'} ${progress.toFixed(0)}%`;
-    }
     case 'form':
     case 'ppg':
     case 'xgi':
@@ -3008,13 +2987,6 @@ function sortCell(key: SortKey, p: PlannerPlayerRow): string {
     default:
       return String(SORTS[key].value(p));
   }
-}
-
-/** Colour for a sort's own column, where the number carries a direction. */
-function sortCellTone(key: SortKey, p: PlannerPlayerRow): string {
-  if (key !== 'priceRise' && key !== 'priceFall') return '';
-  const { direction } = priceChangeOutlook(p);
-  return direction === 'rise' ? 'text-positive' : direction === 'fall' ? 'text-negative' : 'text-faint';
 }
 
 /**
@@ -3035,6 +3007,20 @@ function priceLadder(players: PlannerPlayerRow[]): number[] {
   const out: number[] = [];
   for (let v = first; v <= last; v += 5) out.push(v);
   return out;
+}
+
+/** Price progress now → predicted for midnight, under a price in the list. */
+function PriceMove({ player }: { player: PlannerPlayerRow }) {
+  const { direction, label } = priceChangeOutlook(player);
+  if (direction === 'none') return null;
+  return (
+    <span
+      className={`block whitespace-nowrap text-[0.6rem] font-bold leading-tight tabular-nums ${direction === 'rise' ? 'text-positive' : 'text-negative'}`}
+      title={`${label} · ${priceMoveTitle(player)}`}
+    >
+      {priceMoveText(player)}
+    </span>
+  );
 }
 
 function PlayerBrowser({
@@ -3085,7 +3071,7 @@ function PlayerBrowser({
   const cap = maxFilter === 'affordable' ? affordable : maxFilter === 'all' ? Infinity : maxFilter;
   // Price, points and ownership always have a column; anything else you sort on
   // gets one added so the ordering is never on an invisible number.
-  const extraColumn = sort !== 'price' && sort !== 'points' && sort !== 'ownership';
+  const extraColumn = SORTS[sort].column !== '£' && sort !== 'points' && sort !== 'ownership';
 
   const rows = useMemo(() => {
     const ownedSet = new Set(owned);
@@ -3235,11 +3221,14 @@ function PlayerBrowser({
                       {data.teams.find((t) => t.id === p.team)?.short_name}
                     </span>
                   </td>
-                  <td className={`text-center ${tooDear ? 'text-negative' : ''}`}>{formatPrice(p.now_cost)}</td>
+                  <td className={`text-center ${tooDear ? 'text-negative' : ''}`}>
+                    {formatPrice(p.now_cost)}
+                    <PriceMove player={p} />
+                  </td>
                   <td className="text-center">{p.total_points}</td>
                   <td className="text-center">{p.selected_by_percent}</td>
                   {extraColumn && (
-                    <td className={`text-center font-semibold ${sortCellTone(sort, p)}`}>{sortCell(sort, p)}</td>
+                    <td className="text-center font-semibold">{sortCell(sort, p)}</td>
                   )}
                   <td className="text-right">
                     {!browseOnly && (

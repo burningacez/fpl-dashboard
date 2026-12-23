@@ -25,6 +25,12 @@ export interface FplTeam {
   [key: string]: unknown;
 }
 
+export interface PriceChangeProjection {
+  offset: number;
+  projected_percent: string; // signed decimal string, like price_change_percent
+  likelihood: number; // signed, -5..5
+}
+
 export interface FplElement {
   id: number;
   web_name: string;
@@ -38,10 +44,12 @@ export interface FplElement {
   transfers_in_event: number; // transfers in this GW (price-change momentum)
   transfers_out_event: number; // transfers out this GW
   // New in 2026/27: progress toward the next price change, as a percentage
-  // string. 100 = at threshold, >100 = expected to cross at 00:00 UK. Sign is
-  // assumed to encode direction (positive → rise, negative → fall) — unverified
-  // until the field carries live values once transfers begin.
+  // string. 100 = at threshold. Sign is direction (positive → rise, negative →
+  // fall).
   price_change_percent: string;
+  // FPL's own forecast of that same figure at each coming 00:00 UK update.
+  // `offset` counts updates ahead: 0 is tonight's. >=100 = expected to change.
+  price_change_projections?: PriceChangeProjection[] | null;
   total_points: number;
   event_points: number;
   form: string;
