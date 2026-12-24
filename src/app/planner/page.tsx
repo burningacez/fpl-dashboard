@@ -1656,16 +1656,18 @@ function PitchDetailLine({
 // the same size, filled or empty.
 const SLOT_CLASS = 'w-[19%] min-w-0 max-w-24 shrink-0';
 
-/** Suspended, injured or doubtful, in the browser list. */
-function AvailabilityBadge({ player }: { player: PlannerPlayerRow }) {
+/** Suspended, injured or doubtful. `solid` keeps it readable over a shirt. */
+function AvailabilityBadge({ player, solid }: { player: PlannerPlayerRow; solid?: boolean }) {
   const tag = availabilityTag(player);
   if (!tag) return null;
+  const out = tag.tone === 'negative';
+  const colours = solid
+    ? out ? 'bg-red-600 text-white' : 'bg-orange-400 text-black'
+    : out ? 'bg-negative-soft text-negative' : 'bg-warning/10 text-warning';
   return (
     <span
       title={availability(player).text ?? undefined}
-      className={`whitespace-nowrap rounded-sm px-1 py-0.5 text-[0.55rem] font-bold leading-none ${
-        tag.tone === 'negative' ? 'bg-negative-soft text-negative' : 'bg-warning/10 text-warning'
-      }`}
+      className={`whitespace-nowrap rounded-sm px-1 py-0.5 text-[0.55rem] font-bold leading-none ${colours}`}
     >
       {tag.label}
     </span>
@@ -1673,13 +1675,13 @@ function AvailabilityBadge({ player }: { player: PlannerPlayerRow }) {
 }
 
 /** Shown on anyone whose next booking brings a ban. */
-function BanBadge({ player, data, className = '' }: { player: PlannerPlayerRow; data: PlannerData; className?: string }) {
+function BanBadge({ player, data }: { player: PlannerPlayerRow; data: PlannerData }) {
   const risk = banRisk(player, data);
   if (!risk) return null;
   return (
     <span
       title={risk.text}
-      className={`whitespace-nowrap rounded-sm bg-yellow-400 px-1 py-0.5 text-[0.55rem] font-bold leading-none text-black ${className}`}
+      className="whitespace-nowrap rounded-sm bg-yellow-400 px-1 py-0.5 text-[0.55rem] font-bold leading-none text-black"
     >
       1 from ban
     </span>
@@ -1721,8 +1723,13 @@ function PlayerChip({
           positionId={p.element_type}
           className="h-12 w-12 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] sm:h-14 sm:w-14"
         />
-        {/* Across the chest: clear of the bench number above and the armband below. */}
-        <BanBadge player={p} data={data} className="absolute left-1/2 top-3.5 -translate-x-1/2" />
+        {/* Clear of the bench number above, or of the armband below, which only starters wear. */}
+        <span
+          className={`absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-px ${isCaptain || isVice ? 'top-0.5' : 'top-3.5'}`}
+        >
+          <AvailabilityBadge player={p} solid />
+          <BanBadge player={p} data={data} />
+        </span>
         {isCaptain && (
           <span className="absolute -right-1 bottom-0 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-black text-[0.55rem] font-bold text-white">
             C
