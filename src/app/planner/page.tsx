@@ -41,6 +41,8 @@ import {
   type DraftSquad,
 } from '@/lib/planner-draft';
 import {
+  availability,
+  availabilityTag,
   banRisk,
   fixturesForTeam,
   num,
@@ -1653,6 +1655,22 @@ function PitchDetailLine({
 // crowded row's slots narrower than a sparse one's. Every slot on every row is
 // the same size, filled or empty.
 const SLOT_CLASS = 'w-[19%] min-w-0 max-w-24 shrink-0';
+
+/** Suspended, injured or doubtful, in the browser list. */
+function AvailabilityBadge({ player }: { player: PlannerPlayerRow }) {
+  const tag = availabilityTag(player);
+  if (!tag) return null;
+  return (
+    <span
+      title={availability(player).text ?? undefined}
+      className={`whitespace-nowrap rounded-sm px-1 py-0.5 text-[0.55rem] font-bold leading-none ${
+        tag.tone === 'negative' ? 'bg-negative-soft text-negative' : 'bg-warning/10 text-warning'
+      }`}
+    >
+      {tag.label}
+    </span>
+  );
+}
 
 /** Shown on anyone whose next booking brings a ban. */
 function BanBadge({ player, data, className = '' }: { player: PlannerPlayerRow; data: PlannerData; className?: string }) {
@@ -3271,7 +3289,10 @@ function PlayerBrowser({
                       {data.teams.find((t) => t.id === p.team)?.short_name}
                     </span>
                     {/* Under the name: beside it would push the columns off a phone. */}
-                    <BanBadge player={p} data={data} className="mt-0.5 block w-fit" />
+                    <span className="mt-0.5 flex gap-1 empty:hidden">
+                      <AvailabilityBadge player={p} />
+                      <BanBadge player={p} data={data} />
+                    </span>
                   </td>
                   <td className={`text-center ${tooDear ? 'text-negative' : ''}`}>
                     {formatPrice(p.now_cost)}

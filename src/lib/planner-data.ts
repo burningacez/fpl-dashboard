@@ -265,6 +265,17 @@ export function availability(player: PlannerPlayerRow): Availability {
   return { tone, text: news ?? chanceText ?? 'Availability doubtful' };
 }
 
+/** One- or two-word version of `availability`, for lists. Null when fully fit. */
+export function availabilityTag(player: PlannerPlayerRow): { tone: 'negative' | 'warning'; label: string } | null {
+  const { tone } = availability(player);
+  if (!tone) return null;
+  if (player.status === 's') return { tone, label: 'Suspended' };
+  if (player.status === 'i') return { tone, label: 'Injured' };
+  if (player.status === 'u' || player.status === 'n') return { tone, label: 'Unavailable' };
+  const chance = player.chance_of_playing_next_round;
+  return { tone, label: chance != null ? `Doubt ${chance}%` : 'Doubt' };
+}
+
 // =============================================================================
 // Booking bans
 // =============================================================================
