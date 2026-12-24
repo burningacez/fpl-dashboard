@@ -20,6 +20,7 @@ import { ShirtImage } from '@/components/pitch/PitchView';
 import { formatPrice, POSITION_NAMES } from '@/lib/squad-rules';
 import {
   availability,
+  banRisk,
   priceChangeOutlook,
   upcomingFixtures,
   wholePercent,
@@ -100,6 +101,7 @@ export function PlayerDetailModal({
 }) {
   const team = data.teams.find((t) => t.id === player.team);
   const avail = availability(player);
+  const ban = banRisk(player, data);
   const outlook = priceChangeOutlook(player);
   const fixtures = upcomingFixtures(data, player.team, fromGw, FIXTURE_COUNT);
 
@@ -191,6 +193,12 @@ export function PlayerDetailModal({
           >
             <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
             {avail.text}
+          </p>
+        )}
+        {ban && (
+          <p className="flex items-center gap-2 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-semibold text-warning">
+            <span aria-hidden className="h-3 w-2 shrink-0 rounded-[1px] bg-yellow-400" />
+            {ban.text}
           </p>
         )}
 

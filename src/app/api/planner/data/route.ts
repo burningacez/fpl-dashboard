@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
-import { predictedPercent } from '@/lib/planner-data';
+import { gamesPlayedByTeam, predictedPercent } from '@/lib/planner-data';
 import { fetchBootstrap, fetchFixtures } from '@/server/fpl/client';
 import { getProjections, type Projections } from '@/server/projections';
 import type { Bootstrap } from '@/server/fpl/types';
@@ -31,6 +31,8 @@ function gameweeks(bootstrap: Bootstrap): { currentGw: number; nextGw: number } 
 
 function project(bootstrap: Bootstrap, fixtures: any[], projections: Projections | null): any {
   const { currentGw, nextGw } = gameweeks(bootstrap);
+  // Counted here because the feed below drops past fixtures.
+  const played = gamesPlayedByTeam(fixtures);
 
   return {
     currentGw,
@@ -42,7 +44,13 @@ function project(bootstrap: Bootstrap, fixtures: any[], projections: Projections
       is_current: e.is_current,
       is_next: e.is_next,
     })),
-    teams: bootstrap.teams.map((t) => ({ id: t.id, name: t.name, short_name: t.short_name, code: (t as any).code })),
+    teams: bootstrap.teams.map((t) => ({
+      id: t.id,
+      name: t.name,
+      short_name: t.short_name,
+      code: (t as any).code,
+      games_played: played.get(t.id) ?? 0,
+    })),
     players: bootstrap.elements.map((p) => ({
       id: p.id,
       web_name: p.web_name,

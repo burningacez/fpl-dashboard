@@ -41,6 +41,7 @@ import {
   type DraftSquad,
 } from '@/lib/planner-draft';
 import {
+  banRisk,
   fixturesForTeam,
   num,
   priceChangeOutlook,
@@ -1653,6 +1654,20 @@ function PitchDetailLine({
 // the same size, filled or empty.
 const SLOT_CLASS = 'w-[19%] min-w-0 max-w-24 shrink-0';
 
+/** Shown on anyone whose next booking brings a ban. */
+function BanBadge({ player, data, className = '' }: { player: PlannerPlayerRow; data: PlannerData; className?: string }) {
+  const risk = banRisk(player, data);
+  if (!risk) return null;
+  return (
+    <span
+      title={risk.text}
+      className={`whitespace-nowrap rounded-sm bg-yellow-400 px-1 py-0.5 text-[0.55rem] font-bold leading-none text-black ${className}`}
+    >
+      1 from ban
+    </span>
+  );
+}
+
 function PlayerChip({
   element,
   data,
@@ -1688,6 +1703,8 @@ function PlayerChip({
           positionId={p.element_type}
           className="h-12 w-12 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] sm:h-14 sm:w-14"
         />
+        {/* Across the chest: clear of the bench number above and the armband below. */}
+        <BanBadge player={p} data={data} className="absolute left-1/2 top-3.5 -translate-x-1/2" />
         {isCaptain && (
           <span className="absolute -right-1 bottom-0 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-black text-[0.55rem] font-bold text-white">
             C
@@ -3253,6 +3270,8 @@ function PlayerBrowser({
                     <span className="text-xs text-muted">
                       {data.teams.find((t) => t.id === p.team)?.short_name}
                     </span>
+                    {/* Under the name: beside it would push the columns off a phone. */}
+                    <BanBadge player={p} data={data} className="mt-0.5 block w-fit" />
                   </td>
                   <td className={`text-center ${tooDear ? 'text-negative' : ''}`}>
                     {formatPrice(p.now_cost)}

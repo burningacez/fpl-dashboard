@@ -17,6 +17,8 @@ export interface PlannerTeamRow {
   name: string;
   short_name: string;
   code?: number;
+  /** League games completed this season; the booking cut-offs count these, not gameweeks. */
+  games_played: number;
 }
 
 export interface PlannerEventRow {
@@ -93,6 +95,19 @@ export interface TeamFixture {
   short: string;
   home: boolean;
   fdr: number;
+}
+
+/** League games each team has completed, from the full season's fixtures. */
+export function gamesPlayedByTeam(
+  fixtures: { team_h: number; team_a: number; finished: boolean; finished_provisional?: boolean }[],
+): Map<number, number> {
+  const played = new Map<number, number>();
+  for (const f of fixtures) {
+    // Provisional means full time has gone: no more cards can come from it.
+    if (!f.finished && !f.finished_provisional) continue;
+    for (const team of [f.team_h, f.team_a]) played.set(team, (played.get(team) ?? 0) + 1);
+  }
+  return played;
 }
 
 // =============================================================================
@@ -248,4 +263,47 @@ export function availability(player: PlannerPlayerRow): Availability {
     player.status === 'a' || (chance != null && chance >= 50) ? 'warning' : 'negative';
   const chanceText = chance != null ? `${chance}% chance of playing` : null;
   return { tone, text: news ?? chanceText ?? 'Availability doubtful' };
+}
+
+// =============================================================================
+// Booking bans
+// =============================================================================
+
+/**
+ * League bookings that bring a ban, each only if reached within the team's
+ * first `withinGames` league games. Bookings carry on counting towards the next
+ * threshold once a cut-off has passed.
+ */
+const BOOKING_BANS = [
+  { cards: 5, withinGames: 19, matches: 1 },
+  { cards: 10, withinGames: 32, matches: 2 },
+  { cards: 15, withinGames: 38, matches: 3 },
+] as const;
+
+export interface BanRisk {
+  /** Yellow cards so far this season. */
+  cards: number;
+  /** Length of the ban the next booking would bring. */
+  matches: number;
+  /** Team games left in which that booking would still count. */
+  gamesLeft: number;
+  /** The whole situation in a sentence. */
+  text: string;
+}
+
+/** Set when the player's next booking means a ban, otherwise null. */
+export function banRisk(player: PlannerPlayerRow, data: PlannerData): BanRisk | null {
+  const ban = BOOKING_BANS.find((b) => b.cards === player.yellow_cards + 1);
+  const played = data.teams.find((t) => t.id === player.team)?.games_played;
+  if (!ban || played == null || played >= ban.withinGames) return null;
+
+  const cards = player.yellow_cards;
+  const gamesLeft = ban.withinGames - played;
+  const window = gamesLeft === 1 ? "in the team's next league game" : `in the team's next ${gamesLeft} league games`;
+  return {
+    cards,
+    matches: ban.matches,
+    gamesLeft,
+    text: `${cards} yellow cards. One more ${window} brings a ${ban.matches}-match ban.`,
+  };
 }
