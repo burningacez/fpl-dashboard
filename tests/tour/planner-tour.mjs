@@ -65,6 +65,7 @@ const TEAMS = CLUB_NAMES.map((name, i) => ({
   name,
   short_name: name.slice(0, 3).toUpperCase(),
   code: i + 1,
+  games_played: MIDSEASON ? CURRENT_GW : 0,
 }));
 
 /**
