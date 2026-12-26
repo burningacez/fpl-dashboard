@@ -6,7 +6,7 @@
  * the vitest suite.
  */
 
-import type { PlannerPlayer } from './squad-rules';
+import { formatPrice, sellingPrice, type PlannerPlayer } from './squad-rules';
 
 // =============================================================================
 // Feed shapes
@@ -233,6 +233,28 @@ export function priceChangeOutlook(player: PlannerPlayerRow): PriceOutlook {
   return { direction, progress, tonight, label, netTransfers, imminent: expected >= 100 };
 }
 
+/** What a price drop would do to the money an owner gets back. */
+export interface SellOutlook {
+  /** Selling price now, in tenths. */
+  sell: number;
+  /** Selling price after one more 0.1m drop. */
+  afterDrop: number;
+  /**
+   * Whether that drop lowers the selling price. Half of any profit is kept,
+   * rounded down, so a drop from an odd profit (0.1m, 0.3m…) costs nothing.
+   */
+  dropCosts: boolean;
+  /** A drop is expected at tonight's update. */
+  dropTonight: boolean;
+}
+
+export function sellOutlook(player: PlannerPlayerRow, purchasePrice: number): SellOutlook {
+  const sell = sellingPrice(purchasePrice, player.now_cost);
+  const afterDrop = sellingPrice(purchasePrice, player.now_cost - 1);
+  const { direction, imminent } = priceChangeOutlook(player);
+  return { sell, afterDrop, dropCosts: afterDrop < sell, dropTonight: direction === 'fall' && imminent };
+}
+
 /** FPL's decimal-string stats (form, xGI, ICT…) as numbers. */
 export function num(value: string | null | undefined): number {
   return parseFloat(value ?? '') || 0;
@@ -317,4 +339,51 @@ export function banRisk(player: PlannerPlayerRow, data: PlannerData): BanRisk | 
     gamesLeft,
     text: `${cards} yellow cards. One more ${window} brings a ${ban.matches}-match ban.`,
   };
+}
+
+// =============================================================================
+// Warnings
+// =============================================================================
+
+export interface PlayerWarning {
+  kind: 'availability' | 'price' | 'ban';
+  tone: 'negative' | 'warning';
+  /** Two or three words, matching the pitch tags where one exists. */
+  label: string;
+  text: string;
+}
+
+/**
+ * Everything worth warning about for one player, in a fixed order: whether he
+ * can play, then money at stake tonight, then a ban he might yet avoid. A price
+ * drop only counts when the player is owned and it lowers the selling price.
+ */
+export function playerWarnings(
+  player: PlannerPlayerRow,
+  data: PlannerData,
+  purchasePrice?: number,
+): PlayerWarning[] {
+  const out: PlayerWarning[] = [];
+
+  const tag = availabilityTag(player);
+  if (tag) {
+    out.push({ kind: 'availability', ...tag, text: availability(player).text ?? 'Availability doubtful' });
+  }
+
+  if (purchasePrice != null) {
+    const { sell, afterDrop, dropCosts, dropTonight } = sellOutlook(player, purchasePrice);
+    if (dropTonight && dropCosts) {
+      out.push({
+        kind: 'price',
+        tone: 'negative',
+        label: 'Price drop',
+        text: `Expected tonight. Your sell price would go from ${formatPrice(sell)} to ${formatPrice(afterDrop)}.`,
+      });
+    }
+  }
+
+  const ban = banRisk(player, data);
+  if (ban) out.push({ kind: 'ban', tone: 'warning', label: '1 from ban', text: ban.text });
+
+  return out;
 }

@@ -526,6 +526,21 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
     [squad],
   );
 
+  /**
+   * What was really paid for each player owned today, for the player card. From
+   * the real squad, not the plan: a planned buy isn't owned yet. Empty for a
+   * pre-season draft, and when FPL gave us nothing exact to work from.
+   */
+  const purchasePrices = useMemo(
+    () =>
+      new Map(
+        squad && squad.gw > 0 && !squad.approximatePrices
+          ? squad.picks.map((p) => [p.element, p.purchasePrice] as const)
+          : [],
+      ),
+    [squad],
+  );
+
   const chipSecondHalfStartGw = getSeasonConfig(season)?.chipSecondHalfStartGw ?? 20;
 
   const states: GwState[] = useMemo(() => {
@@ -1037,6 +1052,7 @@ function PlannerInner({ entryId, teamName, season }: { entryId: number; teamName
             state={activeState}
             data={data}
             playersById={playersById}
+            purchasePrices={purchasePrices}
             subbing={subbing}
             onTransferOut={(el) => setBrowser({ gw: activeGw, outElement: el })}
             onRemove={(el) => doRemoval(activeGw, el)}
@@ -1817,6 +1833,7 @@ function PitchView({
   state,
   data,
   playersById,
+  purchasePrices,
   subbing,
   onTransferOut,
   onRemove,
@@ -1829,6 +1846,8 @@ function PitchView({
   state: GwState;
   data: PlannerData;
   playersById: Map<number, any>;
+  /** Purchase price by element, for players owned today. */
+  purchasePrices: Map<number, number>;
   /** Element awaiting a substitution partner, null when not substituting. */
   subbing: number | null;
   onTransferOut: (el: number) => void;
@@ -1987,6 +2006,7 @@ function PitchView({
           player={playersById.get(sheet) as PlannerPlayerRow}
           data={data}
           fromGw={state.gw}
+          purchasePrice={purchasePrices.get(sheet)}
           onClose={() => setSheet(null)}
           actions={buildPitchActions({
             element: sheet,
