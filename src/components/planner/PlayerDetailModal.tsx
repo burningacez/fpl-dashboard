@@ -6,8 +6,8 @@
  * The whole card is one screen: identity in the modal title, twelve numbers in
  * a two-column ledger (what the player is worth right now on the left, what
  * he's returned this season on the right), the fixture strip, and a single row
- * of actions. Price gets an indicator rather than a section — direction and
- * how close the change is, not its history.
+ * of actions. Above those sit any warnings, together in one list, and for a
+ * player you own, what you paid and what he'd sell for.
  *
  * Presentational — every action is supplied by the caller, so the planner can
  * offer transfer/substitute/captain while the pre-season builder offers
@@ -19,13 +19,14 @@ import { Modal } from '@/components/ui';
 import { ShirtImage } from '@/components/pitch/PitchView';
 import { formatPrice, POSITION_NAMES } from '@/lib/squad-rules';
 import {
-  availability,
-  banRisk,
+  playerWarnings,
   priceChangeOutlook,
+  sellOutlook,
   upcomingFixtures,
   wholePercent,
   type PlannerData,
   type PlannerPlayerRow,
+  type PlayerWarning,
 } from '@/lib/planner-data';
 
 const FIXTURE_COUNT = 5;
@@ -89,6 +90,7 @@ export function PlayerDetailModal({
   player,
   data,
   fromGw,
+  purchasePrice,
   actions,
   onClose,
 }: {
@@ -96,12 +98,13 @@ export function PlayerDetailModal({
   data: PlannerData;
   /** Gameweek the fixture strip starts from. */
   fromGw: number;
+  /** What the manager paid, in tenths. Omit for a player they don't own. */
+  purchasePrice?: number;
   actions: PlayerAction[];
   onClose: () => void;
 }) {
   const team = data.teams.find((t) => t.id === player.team);
-  const avail = availability(player);
-  const ban = banRisk(player, data);
+  const warnings = playerWarnings(player, data, purchasePrice);
   const outlook = priceChangeOutlook(player);
   const fixtures = upcomingFixtures(data, player.team, fromGw, FIXTURE_COUNT);
 
@@ -114,19 +117,24 @@ export function PlayerDetailModal({
   const moveTone = rise ? 'text-positive' : outlook.direction === 'fall' ? 'text-negative' : 'text-faint';
 
   const nowRows: LedgerRow[] = [
-    {
-      label: 'Price',
-      value: (
-        <>
-          {formatPrice(player.now_cost)}
-          {outlook.direction !== 'none' && (
-            <span className={`ml-1 ${moveTone}`} aria-hidden>
-              {rise ? '▲' : '▼'}
-            </span>
-          )}
-        </>
-      ),
-    },
+    // The sell panel already carries the price of a player you own.
+    ...(purchasePrice != null
+      ? []
+      : [
+          {
+            label: 'Price',
+            value: (
+              <>
+                {formatPrice(player.now_cost)}
+                {outlook.direction !== 'none' && (
+                  <span className={`ml-1 ${moveTone}`} aria-hidden>
+                    {rise ? '▲' : '▼'}
+                  </span>
+                )}
+              </>
+            ),
+          },
+        ]),
     { label: 'Progress now', value: signedPercent(player.price_change_percent), tone: percentTone(player.price_change_percent) },
     {
       label: 'By midnight',
@@ -185,22 +193,8 @@ export function PlayerDetailModal({
       onClose={onClose}
     >
       <div className="flex flex-col gap-4">
-        {avail.text && (
-          <p
-            className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
-              avail.tone === 'negative' ? 'bg-negative-soft text-negative' : 'bg-warning/10 text-warning'
-            }`}
-          >
-            <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-            {avail.text}
-          </p>
-        )}
-        {ban && (
-          <p className="flex items-center gap-2 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-semibold text-warning">
-            <span aria-hidden className="h-3 w-2 shrink-0 rounded-[1px] bg-yellow-400" />
-            {ban.text}
-          </p>
-        )}
+        {warnings.length > 0 && <WarningList warnings={warnings} />}
+        {purchasePrice != null && <SellPanel player={player} purchasePrice={purchasePrice} />}
 
         <div data-tour="player-ledger" className="grid grid-cols-2 gap-x-4">
           <LedgerColumn heading="Right now" rows={nowRows} />
@@ -242,6 +236,68 @@ export function PlayerDetailModal({
         )}
       </div>
     </Modal>
+  );
+}
+
+// =============================================================================
+// Warnings and sell price
+// =============================================================================
+
+/**
+ * Every warning in one box, a row each. The label column lines up so three at
+ * once still scan as a list; colour is on the label only, because stacked
+ * colour blocks all shout equally.
+ */
+function WarningList({ warnings }: { warnings: PlayerWarning[] }) {
+  return (
+    <ul
+      data-tour="player-warnings"
+      aria-label="Warnings"
+      className="divide-y divide-edge rounded-lg border border-edge bg-raised px-2.5"
+    >
+      {warnings.map((w) => (
+        <li key={w.kind} className="flex items-baseline gap-2 py-1.5 text-xs leading-snug">
+          <span
+            className={`w-[4.75rem] shrink-0 font-bold ${w.tone === 'negative' ? 'text-negative' : 'text-warning'}`}
+          >
+            {w.label}
+          </span>
+          <span className="min-w-0 flex-1">{w.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What you paid, what he's worth and what you'd get, with what a drop changes. */
+function SellPanel({ player, purchasePrice }: { player: PlannerPlayerRow; purchasePrice: number }) {
+  const { sell, afterDrop, dropCosts, dropTonight } = sellOutlook(player, purchasePrice);
+  const figures = [
+    { label: 'Bought', value: purchasePrice },
+    { label: 'Worth now', value: player.now_cost },
+    { label: 'Sell now', value: sell, tone: 'text-accent' },
+  ];
+  // A drop tonight that costs money is in the warning list; don't say it twice.
+  const note = dropTonight
+    ? dropCosts
+      ? null
+      : `Drop expected tonight, but you’d still get ${formatPrice(sell)}.`
+    : dropCosts
+      ? `The next price drop would cut your sell price to ${formatPrice(afterDrop)}.`
+      : 'The next price drop wouldn’t change your sell price.';
+
+  return (
+    <section data-tour="player-sell" className="rounded-lg border border-edge">
+      <dl className="grid grid-cols-3 divide-x divide-edge">
+        {figures.map((f) => (
+          <div key={f.label} className="px-2 py-1.5 text-center">
+            <dt className="text-xs text-muted">{f.label}</dt>
+            <dd className={`font-extrabold tabular-nums ${f.tone ?? ''}`}>{formatPrice(f.value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {note && <p className="border-t border-edge px-2.5 py-1.5 text-center text-xs text-muted">{note}</p>}
+    </section>
   );
 }
 
